@@ -238,6 +238,81 @@
       text-align: center;
     }
 
+    /* Extrato month picker */
+    .tx-header {
+      position: relative;
+    }
+
+    .tx-month-toggle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: white;
+      border: none;
+      border-radius: 12px;
+      padding: 9px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--slate-700);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+      cursor: pointer;
+    }
+
+    .tx-month-toggle:active {
+      transform: scale(0.97);
+    }
+
+    .tx-month-toggle i.ti-calendar {
+      font-size: 15px;
+      color: var(--rose-500);
+    }
+
+    .tx-month-toggle i.ti-chevron-down {
+      font-size: 12px;
+      color: var(--slate-400);
+      transition: transform 0.2s;
+    }
+
+    .tx-month-toggle.open i.ti-chevron-down {
+      transform: rotate(180deg);
+    }
+
+    .tx-month-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      z-index: 20;
+      background: white;
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      min-width: 200px;
+    }
+
+    .tx-month-popover.show {
+      display: flex;
+    }
+
+    .tx-month-nav {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .tx-month-today {
+      font-size: 12px;
+      color: var(--rose-500);
+      font-weight: 600;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+    }
+
     /* Chart card */
     .chart-card {
       background: white;
@@ -982,13 +1057,14 @@
         <span>Categorias</span>
       </div>
       <div class="chart-card">
-        <div class="chart-wrap-sm" style="position:relative">
+        <div class="chart-wrap-sm" id="dough-wrap" style="position:relative">
           <canvas id="doughChart"></canvas>
           <div class="doughnut-center">
             <div class="doughnut-center-value" id="dough-total">R$0</div>
             <div class="doughnut-center-label">Despesas</div>
           </div>
         </div>
+        <div class="empty" id="dough-empty" style="display:none"><div class="empty-icon">📊</div>Sem despesas este mês</div>
         <div id="cat-legend" style="display:flex;flex-wrap:wrap;gap:12px;margin-top:16px;justify-content:center;"></div>
       </div>
 
@@ -1001,8 +1077,21 @@
 
     <!-- TRANSACTIONS PAGE -->
     <div id="page-tx" class="page">
-      <div class="header">
+      <div class="header tx-header">
         <div class="header-title">Transações</div>
+        <button class="tx-month-toggle" id="tx-month-toggle-btn" onclick="toggleTxMonthPicker()">
+          <i class="ti ti-calendar"></i>
+          <span id="tx-month-toggle-label">Mês</span>
+          <i class="ti ti-chevron-down"></i>
+        </button>
+        <div id="tx-month-popover" class="tx-month-popover">
+          <div class="tx-month-nav">
+            <button class="month-btn" onclick="changeTxMonth(-1)"><i class="ti ti-chevron-left"></i></button>
+            <span class="month-label" id="tx-month-label">Mês</span>
+            <button class="month-btn" onclick="changeTxMonth(1)"><i class="ti ti-chevron-right"></i></button>
+          </div>
+          <button class="tx-month-today" onclick="setTxMonthToday()">Ir para o mês atual</button>
+        </div>
       </div>
 
       <div class="filter-chips">
@@ -1233,6 +1322,8 @@
     const now = new Date();
     let currentMonth = now.getMonth();
     let currentYear = now.getFullYear();
+    let txMonth = now.getMonth();
+    let txYear = now.getFullYear();
     let txFilter = 'all';
     let selectedCat = 'Alimentação';
     let transactions = [];
@@ -1373,12 +1464,20 @@
       const total = vals.reduce((s, v) => s + v, 0);
       document.getElementById('dough-total').textContent = fmtShort(total);
 
-      if (doughChart) doughChart.destroy();
+      const wrap = document.getElementById('dough-wrap');
+      const emptyMsg = document.getElementById('dough-empty');
+
+      if (doughChart) { doughChart.destroy(); doughChart = null; }
+
       if (labels.length === 0) {
-        document.getElementById('doughChart').parentElement.innerHTML = '<p class="empty"><div class="empty-icon">📊</div>Sem despesas este mês</p>';
+        wrap.style.display = 'none';
+        emptyMsg.style.display = 'block';
         document.getElementById('cat-legend').innerHTML = '';
         return;
       }
+
+      wrap.style.display = 'block';
+      emptyMsg.style.display = 'none';
 
       doughChart = new Chart(document.getElementById('doughChart'), {
         type: 'doughnut',
@@ -1425,12 +1524,50 @@
     }
 
     function renderTxList() {
-      const list = [...transactions]
+      const label = MONTHS[txMonth] + ' ' + txYear;
+      document.getElementById('tx-month-label').textContent = label;
+      document.getElementById('tx-month-toggle-label').textContent = MONTHS[txMonth].slice(0, 3) + ' ' + txYear;
+
+      const list = txOfMonth(txMonth, txYear)
         .filter(t => txFilter === 'all' || t.type === txFilter)
         .sort((a, b) => new Date(b.date) - new Date(a.date));
       document.getElementById('tx-list').innerHTML = list.length ? list.map(txHTML).join('') :
-        '<div class="empty"><div class="empty-icon">📋</div>Nenhuma transação encontrada</div>';
+        '<div class="empty"><div class="empty-icon">📋</div>Nenhuma transação neste mês</div>';
     }
+
+    function toggleTxMonthPicker() {
+      document.getElementById('tx-month-popover').classList.toggle('show');
+      document.getElementById('tx-month-toggle-btn').classList.toggle('open');
+    }
+
+    function closeTxMonthPicker() {
+      document.getElementById('tx-month-popover').classList.remove('show');
+      document.getElementById('tx-month-toggle-btn').classList.remove('open');
+    }
+
+    function changeTxMonth(dir) {
+      txMonth += dir;
+      if (txMonth < 0) { txMonth = 11; txYear--; }
+      if (txMonth > 11) { txMonth = 0; txYear++; }
+      renderTxList();
+    }
+
+    function setTxMonthToday() {
+      const n = new Date();
+      txMonth = n.getMonth();
+      txYear = n.getFullYear();
+      renderTxList();
+      closeTxMonthPicker();
+    }
+
+    document.addEventListener('click', function (e) {
+      const popover = document.getElementById('tx-month-popover');
+      const toggleBtn = document.getElementById('tx-month-toggle-btn');
+      if (popover && popover.classList.contains('show') &&
+        !popover.contains(e.target) && !toggleBtn.contains(e.target)) {
+        closeTxMonthPicker();
+      }
+    });
 
     function renderBudget() {
       document.getElementById('budget-month').textContent = MONTHS[currentMonth] + ' ' + currentYear;
@@ -1605,11 +1742,11 @@
     }
 
     function renderDash() {
-      renderHeader();
-      renderBalance();
-      renderBar();
-      renderDough();
-      renderRecent();
+      try { renderHeader(); } catch (e) { console.error('renderHeader falhou:', e); }
+      try { renderBalance(); } catch (e) { console.error('renderBalance falhou:', e); }
+      try { renderBar(); } catch (e) { console.error('renderBar falhou:', e); }
+      try { renderDough(); } catch (e) { console.error('renderDough falhou:', e); }
+      try { renderRecent(); } catch (e) { console.error('renderRecent falhou:', e); }
     }
 
     // ── CATEGORY MANAGEMENT ─────────────────────────────────────────────
